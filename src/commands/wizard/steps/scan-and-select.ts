@@ -9,12 +9,13 @@ import {
   getRepoCommitsSince, getCurrentBranch, getNotPushedHashes, getGitHubRemoteInfo, git, type CommitInfo,
 } from "../../../git/index.js";
 import { suggestBump, defaultBumpFor } from "../../../core/commits.js";
+import { excludeCommits, relevanceFilter } from "../../../core/commit-filter.js";
 import { getRepositoryBaseUrl, formatCommitList } from "../../../core/updater.js";
 import { getDependents, type WorkspacePackage } from "../../../core/workspace.js";
 import type { ReleaseState } from "../../../core/checkpoint.js";
 import type { TagmanConfig } from "../../../config.js";
 import { formatTag } from "../../../core/tag-scheme.js";
-import { commitMultiSelect, linkifyCommitMessage, COMMIT_BACK } from "../commit-multiselect.js";
+import { commitMultiSelect, linkifyCommitMessage, COMMIT_BACK, type CommitViewFilter } from "../commit-multiselect.js";
 import { wizardSelect, SELECT_BACK } from "../wizard-select.js";
 import { resolveGithubToken } from "../../../core/token.js";
 import { t } from "../../../i18n/index.js";
@@ -70,6 +71,23 @@ export async function scanAndSelectPackages(
     ? { owner: ghInfo.owner, repo: ghInfo.repo, token: ghToken }
     : undefined;
 
+  // Commit types dropped from every list, the CHANGELOG and the tag (#63, #69).
+  const exclude = config.commits?.exclude ?? [];
+
+  // [f] "relevant only" view of the commit lists (#69). The cascade
+  // pseudo-commit always stays visible.
+  const isRelevantCommit = relevanceFilter(config.commits?.relevant);
+  const viewFilter = (commits: CommitInfo[]): CommitViewFilter => {
+    const byHash = new Map(commits.map(c => [c.hash, c]));
+    return {
+      isRelevant: hash => {
+        if (hash === "cascade") return true;
+        const commit = byHash.get(hash);
+        return commit !== undefined && isRelevantCommit(commit);
+      },
+    };
+  };
+
   const spinner = p.spinner();
   spinner.start(t().scan.scanning);
 
@@ -78,9 +96,9 @@ export async function scanAndSelectPackages(
     // "Unreleased" means not reachable from ANY tag of the package — a single
     // lastTag..HEAD range re-lists already-released commits when pre-release
     // channels run in parallel branches (#62).
-    const commits = await getUnreleasedCommitsForPath(pkg.dir, pkg.manifest.name, config.tagName);
+    const commits = excludeCommits(await getUnreleasedCommitsForPath(pkg.dir, pkg.manifest.name, config.tagName), exclude);
     if (commits.length > 0) {
-      const repoCommits = await getUnreleasedRepoCommits(pkg.manifest.name, config.tagName);
+      const repoCommits = excludeCommits(await getUnreleasedRepoCommits(pkg.manifest.name, config.tagName), exclude);
       const pathHashes = new Set(commits.map(c => c.hash));
       const extraCommits = repoCommits.filter(c => !pathHashes.has(c.hash));
       packagesWithCommits.push({ pkg, commits, extraCommits, lastTag });
@@ -88,8 +106,8 @@ export async function scanAndSelectPackages(
       const lastStableTag = await getLastStableTagForPackage(pkg.manifest.name, config.tagName);
       // Graduation changelogs deliberately aggregate the whole cycle since the
       // last stable tag, so this keeps the single-tag range.
-      const cycleCommits = await getCommitsForPath(pkg.dir, lastStableTag);
-      const extraCommits = await getUnreleasedRepoCommits(pkg.manifest.name, config.tagName);
+      const cycleCommits = excludeCommits(await getCommitsForPath(pkg.dir, lastStableTag), exclude);
+      const extraCommits = excludeCommits(await getUnreleasedRepoCommits(pkg.manifest.name, config.tagName), exclude);
       graduationCandidates.push({
         pkg,
         commits: cycleCommits,
@@ -98,7 +116,7 @@ export async function scanAndSelectPackages(
         isGraduation: true,
       });
     } else {
-      const repoCommits = await getRepoCommitsSince(lastTag);
+      const repoCommits = excludeCommits(await getRepoCommitsSince(lastTag), exclude);
       if (repoCommits.length > 0) {
         extraOnlyCandidates.push({
           pkg,
@@ -260,6 +278,7 @@ export async function scanAndSelectPackages(
               [],
               t().scan.goBackToPackages,
               true,
+              viewFilter(pkgInfo.extraCommits),
             );
             if (extraHashes === COMMIT_BACK) return "back";
             if (p.isCancel(extraHashes)) {
@@ -285,6 +304,7 @@ export async function scanAndSelectPackages(
               pkgInfo.commits.map(c => c.hash),
               t().scan.goBackToPackages,
               true,
+              viewFilter(pkgInfo.commits),
             );
 
             if (selectedCommitHashes === COMMIT_BACK) return "back";
@@ -334,7 +354,7 @@ export async function scanAndSelectPackages(
 
               if (confirm) {
                 const lastStableTag = await getLastStableTagForPackage(pkgInfo.pkg.manifest.name, config.tagName);
-                const cycleCommits = await getCommitsForPath(pkgInfo.pkg.dir, lastStableTag);
+                const cycleCommits = excludeCommits(await getCommitsForPath(pkgInfo.pkg.dir, lastStableTag), exclude);
                 chosenCommits = cycleCommits;
                 liftCommits = computedLiftCommits.length > 0 ? computedLiftCommits : undefined;
                 hasReorder = true;
@@ -410,6 +430,7 @@ export async function scanAndSelectPackages(
                 pkgInfo.isExtraOnly ? pkgInfo.extraCommits.map(c => c.hash) : [],
                 pkgInfo.isExtraOnly ? t().scan.goBackToPackages : t().scan.goBack,
                 true,
+                viewFilter(pkgInfo.extraCommits),
               );
 
               if (extraHashes === COMMIT_BACK) {

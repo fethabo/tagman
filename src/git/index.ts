@@ -74,6 +74,8 @@ export interface CommitInfo {
   body: string;
   author_name: string;
   author_email: string;
+  /** More than one parent (#63). Optional: checkpoints and drafts saved before #63 lack it. */
+  isMerge?: boolean;
 }
 
 export interface TagInfo {
@@ -153,27 +155,39 @@ export async function getLatestRemoteStableVersion(packageName: string, tagName:
 }
 
 /**
+ * Runs `git log <args>` and returns the commits tagman lists for selection:
+ * release commits are dropped, and each commit is marked `isMerge` when it has
+ * more than one parent (#63). Merges are detected with `git rev-list --merges`
+ * over the same revisions and paths, so the detection never depends on the
+ * commit message and the simple-git log parsing stays untouched.
+ */
+async function listCommits(args: string[]): Promise<CommitInfo[]> {
+  const [log, mergesRaw] = await Promise.all([
+    git.log(args),
+    git.raw(["rev-list", "--merges", ...args]),
+  ]);
+  const merges = new Set(mergesRaw.split("\n").map(h => h.trim()).filter(Boolean));
+
+  return log.all
+    .filter(c => !c.message.startsWith("chore(release):") && !c.message.startsWith("chore(pre-release):"))
+    .map(c => ({
+      hash: c.hash,
+      date: c.date,
+      message: c.message,
+      body: c.body,
+      author_name: c.author_name,
+      author_email: c.author_email,
+      isMerge: merges.has(c.hash),
+    }));
+}
+
+/**
  * Gets all commits that affected a specific path since a given tag.
  * If tag is null, gets all commits from the beginning.
  */
 export async function getCommitsForPath(path: string, sinceTag: string | null): Promise<CommitInfo[]> {
   try {
-    const log = await git.log([
-      sinceTag ? `${sinceTag}..HEAD` : "HEAD",
-      "--",
-      path,
-    ]);
-
-    return log.all
-      .filter(c => !c.message.startsWith("chore(release):") && !c.message.startsWith("chore(pre-release):"))
-      .map(c => ({
-        hash: c.hash,
-        date: c.date,
-        message: c.message,
-        body: c.body,
-        author_name: c.author_name,
-        author_email: c.author_email,
-      }));
+    return await listCommits([sinceTag ? `${sinceTag}..HEAD` : "HEAD", "--", path]);
   } catch (error) {
     console.error(`Error getting commits for path ${path}:`, error);
     return [];
@@ -191,18 +205,7 @@ export async function getCommitsForPath(path: string, sinceTag: string | null): 
 export async function getUnreleasedCommitsForPath(path: string, packageName: string, tagName: TagScheme): Promise<CommitInfo[]> {
   try {
     const tags = await listPackageTags(packageName, tagName);
-    const log = await git.log(["HEAD", ...tags.map(({ tag }) => `^${tag}`), "--", path]);
-
-    return log.all
-      .filter(c => !c.message.startsWith("chore(release):") && !c.message.startsWith("chore(pre-release):"))
-      .map(c => ({
-        hash: c.hash,
-        date: c.date,
-        message: c.message,
-        body: c.body,
-        author_name: c.author_name,
-        author_email: c.author_email,
-      }));
+    return await listCommits(["HEAD", ...tags.map(({ tag }) => `^${tag}`), "--", path]);
   } catch (error) {
     console.error(`Error getting unreleased commits for path ${path}:`, error);
     return [];
@@ -216,17 +219,7 @@ export async function getUnreleasedCommitsForPath(path: string, packageName: str
 export async function getUnreleasedRepoCommits(packageName: string, tagName: TagScheme): Promise<CommitInfo[]> {
   try {
     const tags = await listPackageTags(packageName, tagName);
-    const log = await git.log(["HEAD", ...tags.map(({ tag }) => `^${tag}`)]);
-    return log.all
-      .filter(c => !c.message.startsWith("chore(release):") && !c.message.startsWith("chore(pre-release):"))
-      .map(c => ({
-        hash: c.hash,
-        date: c.date,
-        message: c.message,
-        body: c.body,
-        author_name: c.author_name,
-        author_email: c.author_email,
-      }));
+    return await listCommits(["HEAD", ...tags.map(({ tag }) => `^${tag}`)]);
   } catch {
     return [];
   }
@@ -238,17 +231,7 @@ export async function getUnreleasedRepoCommits(packageName: string, tagName: Tag
  */
 export async function getRepoCommitsSince(sinceTag: string | null): Promise<CommitInfo[]> {
   try {
-    const log = await git.log([sinceTag ? `${sinceTag}..HEAD` : "HEAD"]);
-    return log.all
-      .filter(c => !c.message.startsWith("chore(release):") && !c.message.startsWith("chore(pre-release):"))
-      .map(c => ({
-        hash: c.hash,
-        date: c.date,
-        message: c.message,
-        body: c.body,
-        author_name: c.author_name,
-        author_email: c.author_email,
-      }));
+    return await listCommits([sinceTag ? `${sinceTag}..HEAD` : "HEAD"]);
   } catch {
     return [];
   }

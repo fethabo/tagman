@@ -75,6 +75,10 @@ export type Messages = {
     deselectAll: string;
     showDetails: string;
     hideDetails: string;
+    filterRelevantOnly: string;
+    filterShowAll: string;
+    filterHiddenCount: (hidden: number, selected: number) => string;
+    filterNoRelevant: (hidden: number) => string;
     customVersion: (pkg: string) => string;
     customVersionError: string;
     cascadeQuestion: (dep: string, consumer: string) => string;

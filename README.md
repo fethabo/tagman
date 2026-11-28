@@ -104,7 +104,11 @@ tagman reads an optional `tagman.config.json` file from your project root. Witho
     "publish": false,
     "access": "public"
   },
-  "plugins": []
+  "plugins": [],
+  "commits": {
+    "exclude": [],
+    "relevant": ["feat", "fix", "perf"]
+  }
 }
 ```
 
@@ -121,6 +125,26 @@ tagman reads an optional `tagman.config.json` file from your project root. Witho
 | `npm.publish` | `boolean` | `false` | Run `pnpm publish` for each package after tagging |
 | `npm.access` | `"public" \| "restricted"` | `"public"` | npm publish access level |
 | `plugins` | `string[]` | — | Paths to ESM plugin files (relative to project root) |
+| `commits.exclude` | `string[]` | `[]` | Commit types removed from every commit list, the CHANGELOG and the tag message, in interactive and `--yes` mode. See [Commit types](#commit-types) |
+| `commits.relevant` | `string[]` | `["feat", "fix", "perf"]` | Commit types shown by the `f` "relevant only" view of the commit multiselect. Breaking commits are always shown |
+
+#### Commit types
+
+`commits.exclude` and `commits.relevant` take commit types:
+
+- the conventional type of the commit header, case-insensitive (`feat`, `fix`, `docs`, `chore`, …);
+- `merge`: any commit with more than one parent, whatever its message (`Merge pull request …`, `Merge branch …`);
+- `other`: a non-merge commit that does not follow Conventional Commits.
+
+A breaking commit (`type!:` or `BREAKING CHANGE`) is never excluded. To keep merge commits out of the CHANGELOG:
+
+```json
+{
+  "commits": { "exclude": ["merge"] }
+}
+```
+
+If excluding leaves a package with no commits of its own, it is treated like a package with no new commits.
 
 ### Security Model
 
@@ -147,6 +171,7 @@ These shortcuts are active inside the interactive wizard:
 | `b` | Commit multiselect | Go back to package selection |
 | `a` | Commit multiselect | Select all commits |
 | `n` | Commit multiselect | Deselect all commits |
+| `f` | Commit multiselect | Toggle the "relevant only" view (`commits.relevant` types plus breaking commits). Hidden commits keep their selection and are still released; while the view is on, `a` and `n` act on visible commits only. The view stays on for the rest of the run |
 | `Space` | Any multiselect | Toggle selected item |
 | `↑` / `↓` | Any prompt | Navigate options |
 | `Enter` | Any prompt | Confirm selection |
