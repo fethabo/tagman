@@ -281,7 +281,9 @@ Packages with no path-specific commits but with repo-wide commits can still be r
 Step 4 (cascade dependency versioning) uses `wizardSelect` with a `[b]` back option. Pressing back undoes all cascade entries added in the current run (queue removals + `allCandidates` rollback) and re-runs the inner do-while (steps 2+3) for that package. Implemented via an outer `do {} while (goBackFromCascade)` loop wrapping steps 2-4 in `scan-and-select.ts`.
 
 ### Trailing commit reorder
-If commits exist that are older than the selected range for a package, tagman offers to reorder via git reset + cherry-pick. Only one reorder per release is allowed. All lifted commits must be unpushed. Hashes stored in `ReleaseState.liftCommits`.
+If commits exist that are older than the selected range for a package, tagman offers to reorder via git reset + cherry-pick. Only one reorder per release is allowed. All lifted commits must be unpushed. Hashes stored in `ReleaseState.liftCommits`, computed by `getLiftCommits(base)` (`git/index.ts`).
+
+The lift range must also be free of merge commits: `execute.ts` resets with `HEAD~N`, which walks first parents only (with a merge in `base..HEAD` it overshoots the base), and a merge cannot be cherry-picked without `-m`. So when `getLiftCommits().hasMerges` is true, the trailing prompt drops the reorder option (with a warning) and graduation-by-deselection is blocked. As defense in depth, `execute.ts` runs `findMergeCommits(liftCommits)` before asking for confirmation and fails with nothing written if a plan (e.g. an old draft) contains one.
 
 ### Remote sync check
 `handleCheckpoint()` calls `checkRemoteSync(token?)` (in `git/index.ts`), which returns a tri-state `RemoteSyncResult`:

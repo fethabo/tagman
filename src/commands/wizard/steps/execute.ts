@@ -8,7 +8,7 @@ import {
   appendToChangelog,
   logRelease,
 } from "../../../core/updater.js";
-import { createReleaseCommit, createAnnotatedTag, deleteLocalTag, resetLastCommit, pushRelease, getGitHubRemoteInfo, tagExists, git } from "../../../git/index.js";
+import { createReleaseCommit, createAnnotatedTag, deleteLocalTag, resetLastCommit, pushRelease, getGitHubRemoteInfo, tagExists, findMergeCommits, git } from "../../../git/index.js";
 import { resolveGithubToken } from "../../../core/token.js";
 import { createGithubRelease, interactiveGithubLogin } from "../../../integrations/github.js";
 import { publishPackage } from "../../../integrations/npm.js";
@@ -86,6 +86,17 @@ export async function executeRelease(
   }
 
   if (!isRecovered) {
+    // A merge in the reorder plan would make `reset --hard HEAD~N` overshoot the
+    // base (it walks first parents only) and cannot be cherry-picked without
+    // `-m`. The wizard never plans one; this catches plans saved by older
+    // versions (drafts). Checked before asking, so nothing is touched.
+    const liftMerges = await findMergeCommits(dedupedLift);
+    if (liftMerges.length > 0) {
+      const message = t().execute.reorderBlockedMerges(liftMerges.map(h => h.substring(0, 7)).join(", "));
+      p.log.error(message);
+      throw new ReportedError(message);
+    }
+
     if (!yes) {
       const execute = await wizardSelect(
         t().execute.confirmProceed,

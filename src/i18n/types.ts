@@ -111,6 +111,8 @@ export type Messages = {
     zeroCommitsGraduate: (pkg: string, version: string) => string;
     graduationBlockedPushed: string;
     graduationBlockedReorder: string;
+    trailingReorderBlockedMerges: string;
+    graduationBlockedMerges: string;
     extraOnlyHint: string;
     noCommitsHint: string;
     graduationCheckingRemote: string;
@@ -218,6 +220,7 @@ export type Messages = {
     reorderLifting: string;
     reorderDone: string;
     reorderFailed: (msg: string) => string;
+    reorderBlockedMerges: (hashes: string) => string;
     githubSkippedPrerelease: string;
     githubDeviceLoginPrompt: string;
     githubDeviceLoginInstructions: (url: string, code: string) => string;
