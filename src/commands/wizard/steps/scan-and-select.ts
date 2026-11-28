@@ -6,7 +6,7 @@ import semver from "semver";
 import {
   getCommitsForPath, getLastTagForPackage, getLastStableTagForPackage,
   getLatestRemoteStableVersion, getUnreleasedCommitsForPath, getUnreleasedRepoCommits,
-  getRepoCommitsSince, getCurrentBranch, getNotPushedHashes, getGitHubRemoteInfo, git, type CommitInfo,
+  getRepoCommitsSince, getCurrentBranch, getNotPushedHashes, getLiftCommits, getGitHubRemoteInfo, git, type CommitInfo,
 } from "../../../git/index.js";
 import { suggestBump, defaultBumpFor } from "../../../core/commits.js";
 import { excludeCommits, relevanceFilter } from "../../../core/commit-filter.js";
@@ -325,8 +325,15 @@ export async function scanAndSelectPackages(
               // invalid git range.
               let computedLiftCommits: string[] = [];
               if (pkgInfo.lastTag !== null) {
-                const liftRaw = await git.raw(["log", "--format=%H", `${pkgInfo.lastTag}..HEAD`]);
-                computedLiftCommits = liftRaw.trim().split("\n").filter(Boolean).reverse();
+                const lift = await getLiftCommits(pkgInfo.lastTag);
+                computedLiftCommits = lift.hashes;
+
+                // A merge in the range cannot be lifted above the release commit.
+                if (lift.hasMerges) {
+                  p.log.warn(t().scan.graduationBlockedMerges);
+                  goBackToCommits = true;
+                  continue;
+                }
 
                 const notPushed = await getNotPushedHashes(currentBranch);
                 const allLiftNotPushed = notPushed === null || computedLiftCommits.every(h => notPushed.has(h));
@@ -372,16 +379,20 @@ export async function scanAndSelectPackages(
 
               if (trailingCommits.length > 0) {
                 const mostRecentSelectedHash = pkgInfo.commits[firstSelectedIdx].hash;
-                const liftRaw = await git.raw(["log", "--format=%H", `${mostRecentSelectedHash}..HEAD`]);
-                const computedLiftCommits = liftRaw.trim().split("\n").filter(Boolean).reverse();
+                const lift = await getLiftCommits(mostRecentSelectedHash);
+                const computedLiftCommits = lift.hashes;
 
                 const notPushed = await getNotPushedHashes(currentBranch);
                 const allLiftNotPushed = notPushed === null || computedLiftCommits.every(h => notPushed.has(h));
-                const canReorder = !hasReorder && allLiftNotPushed && computedLiftCommits.length > 0;
+                // A merge in the range cannot be lifted above the release commit.
+                const canReorder = !hasReorder && allLiftNotPushed && !lift.hasMerges && computedLiftCommits.length > 0;
 
                 p.log.warn(t().scan.trailingCommitsWarning(trailingCommits.length));
                 for (const c of trailingCommits) {
                   p.log.message(`  ${color.dim(c.hash.substring(0, 7))} ${c.message}`);
+                }
+                if (lift.hasMerges) {
+                  p.log.warn(t().scan.trailingReorderBlockedMerges);
                 }
 
                 const trailingOptions: { value: string; label: string }[] = [

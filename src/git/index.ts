@@ -313,6 +313,30 @@ export async function checkRemoteSync(token?: string | null): Promise<RemoteSync
 }
 
 /**
+ * Commits a trailing-commit reorder would lift: `<base>..HEAD`, oldest first.
+ * `hasMerges` is true when the range contains a merge commit. Such a range
+ * cannot be reordered: the reset walks first parents only (`HEAD~N` would land
+ * before `base`) and a merge cannot be cherry-picked without `-m`.
+ */
+export async function getLiftCommits(base: string): Promise<{ hashes: string[]; hasMerges: boolean }> {
+  const [raw, merges] = await Promise.all([
+    git.raw(["log", "--format=%H", `${base}..HEAD`]),
+    git.raw(["rev-list", "--merges", `${base}..HEAD`]),
+  ]);
+  return {
+    hashes: raw.trim().split("\n").filter(Boolean).reverse(),
+    hasMerges: merges.trim().length > 0,
+  };
+}
+
+/** The merge commits among `hashes` (commits with more than one parent). */
+export async function findMergeCommits(hashes: string[]): Promise<string[]> {
+  if (hashes.length === 0) return [];
+  const raw = await git.raw(["rev-list", "--no-walk", "--merges", ...hashes]);
+  return raw.trim().split("\n").filter(Boolean);
+}
+
+/**
  * Returns the set of commit hashes that are ahead of origin/<branch> (not yet pushed).
  * Returns null when the remote tracking branch doesn't exist (no remote configured),
  * which should be treated as "all commits are local — safe to reorder".
