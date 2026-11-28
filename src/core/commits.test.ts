@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { suggestBump, defaultBumpFor } from "./commits.js";
+import { suggestBump, defaultBumpFor, commitType, isBreaking } from "./commits.js";
 
 test("suggestBump", async (t) => {
   await t.test("should return 'patch' for empty commit list", () => {
@@ -92,5 +92,34 @@ test("defaultBumpFor (#71: --yes without --bump)", async (t) => {
   });
   await t.test("graduation candidate graduates", () => {
     assert.strictEqual(defaultBumpFor({ isGraduation: true, currentVersion: "2.0.0-rc.3", suggested: "patch" }), "graduate");
+  });
+});
+
+test("commitType (#63, #69)", async (t) => {
+  await t.test("a commit with two parents is a merge whatever its message", () => {
+    assert.strictEqual(commitType({ message: "Merge pull request #75 from org/rama", isMerge: true }), "merge");
+    assert.strictEqual(commitType({ message: "feat: integra rama de pagos", isMerge: true }), "merge");
+  });
+  await t.test("a conventional commit takes its type lowercased", () => {
+    assert.strictEqual(commitType({ message: "Docs(readme): corrige typo" }), "docs");
+    assert.strictEqual(commitType({ message: "feat!: drop node 18", isMerge: false }), "feat");
+  });
+  await t.test("a non-conventional commit is other", () => {
+    assert.strictEqual(commitType({ message: "arreglo rápido" }), "other");
+    assert.strictEqual(commitType({ message: "Merge branch 'main' into x" }), "other");
+  });
+});
+
+test("isBreaking", async (t) => {
+  await t.test("detects the header bang, with or without scope", () => {
+    assert.strictEqual(isBreaking("chore!: drop node 18"), true);
+    assert.strictEqual(isBreaking("fix(api)!: change response"), true);
+  });
+  await t.test("detects a BREAKING CHANGE note", () => {
+    assert.strictEqual(isBreaking("feat: x\n\nBREAKING CHANGE: removed y"), true);
+  });
+  await t.test("ignores a `!:` outside the header", () => {
+    assert.strictEqual(isBreaking("docs: explain the `foo!: bar` syntax"), false);
+    assert.strictEqual(isBreaking("feat: add thing"), false);
   });
 });

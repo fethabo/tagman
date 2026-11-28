@@ -3,10 +3,20 @@ import { MultiSelectPrompt, wrapTextWithPrefix } from "@clack/core";
 import color from "picocolors";
 import { t } from "../../i18n/index.js";
 import { assertInteractive } from "../../ui/prompts.js";
+import { applyViewFilter, fullSelection, EMPTY_PLACEHOLDER } from "./commit-view-filter.js";
 
 export type CommitOpt = { value: string; label: string; details?: string };
 
 export const COMMIT_BACK = Symbol('commitSelectBack');
+
+/** [f] view filter of a commit list (#69). */
+export type CommitViewFilter = { isRelevant: (value: string) => boolean };
+
+/**
+ * Whether the [f] "relevant only" view is on. Module state on purpose: it
+ * carries over to every commit list of the same wizard run and is never saved.
+ */
+let relevantOnly = false;
 
 /**
  * Wraps GitHub issue references in OSC 8 hyperlinks for supporting terminals.
@@ -36,11 +46,16 @@ export function linkifyCommitMessage(msg: string, repoUrl: string | null): strin
  *   a          — select all commits
  *   n          — deselect all commits
  *   d          — toggle date & author inline
+ *   f          — toggle the "relevant only" view (only when filter is provided)
  *   b          — go back (only when goBackLabel is provided)
+ *
+ * With the [f] view on, `a` and `n` act on the visible commits only; selected
+ * commits hidden by the view stay selected and are part of the result.
  *
  * Parameters:
  *   goBackLabel  — when set, enables the [b] shortcut and shows it in the hint line
  *   allowEmpty   — when true, skips the "select at least one" validation
+ *   filter       — when set, enables the [f] shortcut and shows it in the hint line
  */
 export async function commitMultiSelect(
   message: string,
@@ -48,15 +63,22 @@ export async function commitMultiSelect(
   initialValues: string[],
   goBackLabel?: string,
   allowEmpty?: boolean,
+  filter?: CommitViewFilter,
 ): Promise<string[] | symbol | typeof COMMIT_BACK> {
   assertInteractive(message);
   const GO_BACK      = '__tagman_go_back__';
-  const commitValues = options.map(o => o.value);
   const allOptions   = [...options];
+  const placeholder: CommitOpt = { value: EMPTY_PLACEHOLDER, label: '' };
 
   let showDetails = false;
+  // Selected commits the [f] view hides; the prompt value holds visible ones only.
+  let hiddenSelected: string[] = [];
+  let hiddenCount = 0;
 
   const styleOpt = (opt: CommitOpt, isActive: boolean, val: string[]) => {
+    if (opt.value === EMPTY_PLACEHOLDER) {
+      return color.yellow(t().scan.filterNoRelevant(hiddenCount));
+    }
     const baseLabel = opt.label;
     // Details are pre-colored; don't wrap in dim here — state drives dimming below
     const label = showDetails && opt.details
@@ -74,11 +96,12 @@ export async function commitMultiSelect(
     initialValues,
     validate(value) {
       if (allowEmpty) return;
-      if (!value || value.length === 0) return 'Select at least one commit.';
+      if (fullSelection(value ?? [], hiddenSelected).length === 0) return 'Select at least one commit.';
     },
     render() {
       const val: string[]  = (this as any).value ?? [];
       const cursor: number = (this as any).cursor;
+      const shown: CommitOpt[] = (this as any).options;
       const bar    = `${color.cyan(p.S_BAR)}  `;
       const msgLine = wrapTextWithPrefix(
         process.stdout,
@@ -86,7 +109,10 @@ export async function commitMultiSelect(
         `${p.symbolBar(this.state)}  `,
         `${p.symbol(this.state)}  `
       );
-      const header   = `${color.gray(p.S_BAR)}  ${msgLine}\n`;
+      const counter = filter && relevantOnly && hiddenCount > 0 && this.state !== 'submit'
+        ? `${color.gray(p.S_BAR)}  ${color.dim(t().scan.filterHiddenCount(hiddenCount, hiddenSelected.length))}\n`
+        : '';
+      const header   = `${color.gray(p.S_BAR)}  ${msgLine}\n${counter}`;
       const style    = (opt: CommitOpt, active: boolean) => styleOpt(opt, active, val);
       const rowCount = header.split('\n').length;
 
@@ -102,7 +128,7 @@ export async function commitMultiSelect(
           return `${header}${color.gray(p.S_BAR)}\n`;
         case 'error': {
           const eBar  = `${color.yellow(p.S_BAR)}  `;
-          const items = p.limitOptions({ cursor, options: allOptions, columnPadding: eBar.length, rowPadding: rowCount + 3, style });
+          const items = p.limitOptions({ cursor, options: shown, columnPadding: eBar.length, rowPadding: rowCount + 3, style });
           return `${header}${eBar}${items.join(`\n${eBar}`)}\n${color.yellow(p.S_BAR_END)}  ${color.yellow(this.error)}\n`;
         }
         default: {
@@ -115,21 +141,65 @@ export async function commitMultiSelect(
             `${color.dim('[n]')} ${color.dim(t().scan.deselectAll)}`,
             `${color.dim('[d]')} ${color.dim(showDetails ? t().scan.hideDetails : t().scan.showDetails)}`,
           ];
+          if (filter) {
+            hintParts.push(`${color.dim('[f]')} ${color.dim(relevantOnly ? t().scan.filterShowAll : t().scan.filterRelevantOnly)}`);
+          }
           if (goBackLabel !== undefined) {
             hintParts.push(`${color.dim('[b]')} ${color.dim(goBackLabel)}`);
           }
           const hint = hintParts.join(sep);
-          const items = p.limitOptions({ cursor, options: allOptions, columnPadding: bar.length, rowPadding: rowCount + 3, style });
+          const items = p.limitOptions({ cursor, options: shown, columnPadding: bar.length, rowPadding: rowCount + 3, style });
           return `${header}${bar}${items.join(`\n${bar}`)}\n${bar}${hint}\n${color.cyan(p.S_BAR_END)}\n`;
         }
       }
     },
   });
 
-  // Key event: all shortcuts handled here.
+  // Re-splits the selection between the prompt value and hiddenSelected for
+  // the current view, keeping the cursor on its commit when it stays visible.
+  const refreshView = () => {
+    if (!filter) return;
+    const pr = prompt as any;
+    const state = applyViewFilter({
+      all: allOptions,
+      isRelevant: filter.isRelevant,
+      relevantOnly,
+      value: pr.value ?? [],
+      hiddenSelected,
+      cursorValue: pr.options[pr.cursor]?.value,
+      placeholder,
+    });
+    pr.options = state.options;
+    pr.value = state.value;
+    pr.cursor = state.cursor;
+    hiddenSelected = state.hiddenSelected;
+    hiddenCount = state.hiddenCount;
+  };
+  refreshView(); // the view may already be on from a previous list of this run
+
+  // The resolved value is the full selection, hidden commits included.
+  (prompt as any).on('finalize', () => {
+    const pr = prompt as any;
+    if (pr.state === 'submit' && Array.isArray(pr.value)) {
+      pr.value = fullSelection(pr.value, hiddenSelected);
+    }
+  });
+
+  // Key event: all shortcuts handled here. @clack/core has already applied
+  // space/arrows (and its own `a`/`i`) to the visible options at this point.
   (prompt as any).on('key', (char: string, key: { name?: string }) => {
+    const pr = prompt as any;
+    // Space on the empty-list placeholder adds it to the value; drop it.
+    if (Array.isArray(pr.value) && pr.value.includes(EMPTY_PLACEHOLDER)) {
+      pr.value = pr.value.filter((v: string) => v !== EMPTY_PLACEHOLDER);
+    }
     if (char === 'a') {
-      (prompt as any).value = commitValues.slice();
+      pr.value = (pr.options as CommitOpt[]).map(o => o.value).filter(v => v !== EMPTY_PLACEHOLDER);
+      return;
+    }
+    if (char === 'f' && filter) {
+      relevantOnly = !relevantOnly;
+      refreshView();
       return;
     }
     if (char === 'n') {

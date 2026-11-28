@@ -20,17 +20,42 @@ export function parseCommitMessage(message: string): ParsedCommit {
   return parser.parse(message) as unknown as ParsedCommit;
 }
 
+/**
+ * Whether a commit message declares a breaking change: a `!` that belongs to a
+ * conventional header (`type!:` or `type(scope)!:`, not any incidental `!:` in
+ * the body), a `BREAKING CHANGE` note, or the phrase anywhere in the message.
+ */
+export function isBreaking(message: string, parsed: ParsedCommit = parseCommitMessage(message)): boolean {
+  const hasBreakingBang = /^[a-zA-Z]+(\([^)]*\))?!:/.test(message);
+  return parsed.notes.some(note => note.title.toUpperCase() === "BREAKING CHANGE")
+    || hasBreakingBang
+    || message.toUpperCase().includes("BREAKING CHANGE");
+}
+
+/** Type token for a commit that has more than one parent, whatever its message. */
+export const MERGE_TYPE = "merge";
+/** Type token for a non-merge commit that is not conventional. */
+export const OTHER_TYPE = "other";
+
+/**
+ * The single type of a listed commit (#63, #69): `merge` when it has more than
+ * one parent, else its conventional type lowercased, else `other`.
+ */
+export function commitType(commit: { message: string; isMerge?: boolean }): string {
+  if (commit.isMerge) return MERGE_TYPE;
+  // The parser's default header pattern rejects the `type!:` breaking form.
+  const type = parseCommitMessage(commit.message).type
+    ?? /^([a-zA-Z]+)(?:\([^)]*\))?!:/.exec(commit.message)?.[1];
+  return type?.toLowerCase() || OTHER_TYPE;
+}
+
 export function suggestBump(commits: string[]): SemverBump {
   let bump: SemverBump = "patch";
 
   for (const commitMsg of commits) {
     const parsed = parseCommitMessage(commitMsg);
-    const msgUpper = commitMsg.toUpperCase();
 
-    // Breaking changes: a `!` only counts when it belongs to a conventional
-    // header (`type!:` or `type(scope)!:`), not any incidental `!:` in the body.
-    const hasBreakingBang = /^[a-zA-Z]+(\([^)]*\))?!:/.test(commitMsg);
-    if (parsed.notes.some(note => note.title.toUpperCase() === "BREAKING CHANGE") || hasBreakingBang || msgUpper.includes("BREAKING CHANGE")) {
+    if (isBreaking(commitMsg, parsed)) {
       return "major"; // Major takes precedence, we can return early
     }
 

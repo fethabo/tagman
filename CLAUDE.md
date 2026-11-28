@@ -39,6 +39,8 @@ src/
     workspace.ts                    Monorepo discovery — reads pnpm-workspace.yaml or
                                     package.json#workspaces; returns WorkspacePackage[];
                                     getDependents() finds reverse deps
+    commit-filter.ts                excludeCommits() (config.commits.exclude) and relevanceFilter()
+                                    for the [f] view — #63, #69
     commits.ts                      conventional-commits-parser wrapper; suggestBump() derives
                                     patch/minor/major from commit types
                                     (feat → minor, BREAKING CHANGE → major)
@@ -85,7 +87,9 @@ src/
     wizard/index.ts                 Wizard orchestrator — runs steps sequentially, handles
                                     checkpoint recovery path vs. fresh path
     wizard/commit-multiselect.ts    Custom @clack/core MultiSelectPrompt; keyboard shortcuts:
-                                    [a] select all, [n] deselect all, [d] toggle details, [b] back
+                                    [a] select all, [n] deselect all, [d] toggle details,
+                                    [f] relevant-only view, [b] back
+    wizard/commit-view-filter.ts    Pure set logic of the [f] view (visible vs hidden selection)
     wizard/wizard-select.ts         Custom @clack/core SelectPrompt with optional [b] back navigation
     wizard/steps/
       checkpoint.ts                 Step 0: warns on dirty working tree; checks remote sync;
@@ -111,7 +115,7 @@ bin/
 **Key types:**
 - `ReleaseState` (`checkpoint.ts`): `{ pkg, commits, bump, prereleaseChannel?, githubPrerelease?, liftCommits?, newVersion, tagMessage }`
 - `WorkspacePackage` (`workspace.ts`): `{ dir, manifest }`
-- `TagmanConfig` (`config.ts`): `{ tagName, packagesRoutes?, workspace, annotationMessage?, github?, npm?, plugins?, requireRemoteSync? }`
+- `TagmanConfig` (`config.ts`): `{ tagName, packagesRoutes?, workspace, annotationMessage?, github?, npm?, plugins?, requireRemoteSync?, commits?: { exclude, relevant } }`
 - `CommitInfo` (`git/index.ts`): `{ hash, date, message, body, author_name, author_email }`
 - `ReleaseResult` (`plugins/index.ts`): `{ packages: [{ name, previousVersion, newVersion, tag }] }`
 
@@ -255,7 +259,11 @@ Plugins are external JS files that export a default `TagmanPlugin` object. They 
 References like `#123` and `owner/repo#123` in commit messages are wrapped with OSC 8 hyperlinks (`\x1b]8;;URL\x1b\\text\x1b]8;;\x1b\\`) when a GitHub remote is detected. Terminals that don't support OSC 8 ignore the escape sequences transparently. Implementation: `linkifyCommitMessage()` in `src/commands/wizard/commit-multiselect.ts`, applied at label-build time in `scan-and-select.ts`.
 
 ### Navigation hints
-Both `commitMultiSelect` and `wizardSelect` always display a hint bar with `[↑↓]`, `[enter]`, and (when applicable) `[space]`, `[a]`, `[n]`, `[d]`, `[b]` shortcuts. Step 2b displays commit count and last tag in the prompt header.
+Both `commitMultiSelect` and `wizardSelect` always display a hint bar with `[↑↓]`, `[enter]`, and (when applicable) `[space]`, `[a]`, `[n]`, `[d]`, `[f]`, `[b]` shortcuts. Step 2b displays commit count and last tag in the prompt header.
+
+### Commit type filters (#63, #69)
+- **Exclusion (data):** `config.commits.exclude` drops commit types from every list, the CHANGELOG and the tag, in interactive and headless mode. `excludeCommits()` (`src/core/commit-filter.ts`) runs in `scan-and-select.ts` right after each commit fetch. Types come from `commitType()` (`core/commits.ts`): `merge` (more than one parent, detected via `git rev-list --merges` → `CommitInfo.isMerge`), the conventional type, or `other`. Breaking commits are never excluded.
+- **View (UI):** `[f]` in `commitMultiSelect` toggles "relevant only" (`config.commits.relevant` + breaking; the `cascade` pseudo-commit always stays visible). The prompt value holds visible selections only; hidden selected commits live in `hiddenSelected` and are merged back on `finalize` (`src/commands/wizard/commit-view-filter.ts`). This is why `a`/`n` (and @clack/core's own `a`/`i`) act on visible commits only. The toggle is module state: it persists across the lists of one run and is never saved.
 
 ### Push gate
 The push-to-remote question is only shown when at least one tag was actually created. If the user declined all tags, the question is skipped. Same for GitHub Releases — packages without a tag are skipped in the release creation loop.

@@ -20,6 +20,13 @@ export const tagmanConfigSchema = z.object({
   }).optional(),
   plugins: z.array(z.string()).optional(),
   requireRemoteSync: z.boolean().optional(),
+  // Commit types: the conventional type, or `merge` / `other` (#63, #69).
+  commits: z.object({
+    // Dropped from every commit list, the CHANGELOG and the tag message.
+    exclude: z.array(z.string()).default([]),
+    // Shown by the [f] "relevant only" view of the commit selection.
+    relevant: z.array(z.string()).default(["feat", "fix", "perf"]),
+  }).strict().optional(),
 }).strict();
 
 export type TagmanConfig = z.infer<typeof tagmanConfigSchema>;
