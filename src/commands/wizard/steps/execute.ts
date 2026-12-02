@@ -8,18 +8,18 @@ import {
   appendToChangelog,
   logRelease,
 } from "../../../core/updater.js";
-import { createReleaseCommit, createAnnotatedTag, deleteLocalTag, resetLastCommit, pushRelease, getGitHubRemoteInfo, tagExists, findMergeCommits, git } from "../../../git/index.js";
+import { createReleaseCommit, createAnnotatedTag, deleteLocalTag, resetLastCommit, pushRelease, getGitHubRemoteInfo, tagExists, findMergeCommits, getHeadHash, getHeadInfo, getCurrentBranch, git } from "../../../git/index.js";
 import { resolveGithubToken } from "../../../core/token.js";
 import { createGithubRelease, interactiveGithubLogin } from "../../../integrations/github.js";
 import { publishPackage } from "../../../integrations/npm.js";
 import { runAfterRelease, type ReleaseResult } from "../../../plugins/index.js";
-import { saveCheckpoint, clearCheckpoint, loadCheckpoint, buildReleaseCommitMessage, type ReleaseState } from "../../../core/checkpoint.js";
+import { saveCheckpoint, clearCheckpoint, loadCheckpoint, buildReleaseCommitMessage, classifyReleaseCommit, type ReleaseState } from "../../../core/checkpoint.js";
 import { getDependents, type WorkspacePackage } from "../../../core/workspace.js";
 import type { TagmanConfig } from "../../../config.js";
 import { formatTag } from "../../../core/tag-scheme.js";
 import { t } from "../../../i18n/index.js";
 import { wizardSelect, SELECT_BACK } from "../wizard-select.js";
-import { ReportedError } from "../../../ui/mode.js";
+import { ReportedError, HeadlessError } from "../../../ui/mode.js";
 import type { ReleaseOutcome, ReleasedPackage } from "../../../ui/run.js";
 
 export type ExecuteOptions = {
@@ -76,6 +76,10 @@ export async function executeRelease(
     .filter(h => !seen.has(h) && seen.add(h) as unknown as boolean);
 
   let origHead: string | null = null;
+  // HEAD right before the release commit. The release commit is identified as
+  // its direct child: the commit message alone repeats across releases of the
+  // same packages (see classifyReleaseCommit).
+  let headBeforeCommit: string | undefined;
 
   // On the recovery path the `reset --hard` already ran before the crash; the
   // reorder's original HEAD lives in the checkpoint. Rehydrate it so a failed
@@ -83,6 +87,7 @@ export async function executeRelease(
   if (isRecovered) {
     const cp = await loadCheckpoint();
     if (cp?.origHead) origHead = cp.origHead;
+    headBeforeCommit = cp?.headBeforeCommit;
   }
 
   if (!isRecovered) {
@@ -95,6 +100,21 @@ export async function executeRelease(
       const message = t().execute.reorderBlockedMerges(liftMerges.map(h => h.substring(0, 7)).join(", "));
       p.log.error(message);
       throw new ReportedError(message);
+    }
+
+    // A new release never reuses a tag: an existing one points to another
+    // commit, and pushing it would publish the wrong code. Checked before
+    // asking, so nothing is touched. (On resume, existing tags are this
+    // release's own, created before the crash, and are skipped below.)
+    const plannedTags = Array.from(state.entries())
+      .filter(([, d]) => d.tagMessage)
+      .map(([name, d]) => formatTag(name, d.newVersion, config.tagName));
+    const existingTags: string[] = [];
+    for (const tag of plannedTags) {
+      if (await tagExists(tag)) existingTags.push(tag);
+    }
+    if (existingTags.length > 0) {
+      throw new HeadlessError("tag-exists", t().execute.tagsAlreadyExist(existingTags.join(", ")), 1, { tags: existingTags });
     }
 
     if (!yes) {
@@ -121,7 +141,7 @@ export async function executeRelease(
       await git.raw(["reset", "--hard", `HEAD~${dedupedLift.length}`]);
     }
 
-    await saveCheckpoint("writing", state, origHead ?? undefined);
+    await saveCheckpoint("writing", state, { origHead: origHead ?? undefined });
   }
 
   if (!isRecovered || recoveredStep === "writing") {
@@ -151,7 +171,8 @@ export async function executeRelease(
 
     await logRelease(releasedLog);
     writingSpinner.stop(t().execute.writingDone);
-    await saveCheckpoint("committing", state, origHead ?? undefined);
+    headBeforeCommit = await getHeadHash();
+    await saveCheckpoint("committing", state, { origHead: origHead ?? undefined, headBeforeCommit });
   }
 
   const commitSpinner = p.spinner();
@@ -164,19 +185,48 @@ export async function executeRelease(
     path.join(d.pkg.dir, "CHANGELOG.md"),
   ]);
 
-  // Idempotent resume: if the release commit already exists at HEAD (crash after
-  // committing), skip re-committing instead of failing with "nothing to commit".
-  const lastLog = await git.log(["-1"]).catch(() => null);
-  if (lastLog?.latest?.message !== commitMsg) {
+  const readCommitState = async () => {
+    const head = await getHeadInfo();
+    return classifyReleaseCommit({
+      head: head.hash,
+      headParent: head.parent,
+      headMessage: head.subject,
+      expectedMessage: commitMsg,
+      headBeforeCommit,
+    });
+  };
+
+  const failBeforeTags = (message: string): never => {
+    commitSpinner.stop(t().execute.commitSpinnerError);
+    p.log.error(message);
+    throw new ReportedError(message);
+  };
+
+  if (isRecovered) {
+    // Idempotent resume: the crash may have happened before or after the
+    // commit. Skip re-committing only when HEAD is provably this release's
+    // commit; if HEAD moved outside tagman, stop and keep the checkpoint.
+    const commitState = await readCommitState();
+    if (commitState === "unexpected") failBeforeTags(t().execute.resumeHeadMoved);
+    if (commitState === "missing") await createReleaseCommit(filesToCommit, commitMsg);
+  } else {
+    // A new release always commits. Comparing HEAD's message here skipped the
+    // commit whenever the previous release had the same packages, and the
+    // tags landed on the previous release commit.
     await createReleaseCommit(filesToCommit, commitMsg);
   }
+
+  // Tags go only on this run's release commit. This also guarantees that the
+  // revert below (resetLastCommit) can only undo this release's commit.
+  if ((await readCommitState()) !== "present") failBeforeTags(t().execute.releaseCommitNotAtHead);
 
   const createdTags: string[] = [];
   try {
     for (const [pkgName, details] of state.entries()) {
       if (details.tagMessage) {
         const tagName = formatTag(pkgName, details.newVersion, config.tagName);
-        // Idempotent resume: skip tags already created before the crash.
+        // Idempotent resume: skip tags already created before the crash. A new
+        // release never gets here with an existing tag (checked before writing).
         if (!(await tagExists(tagName))) {
           await createAnnotatedTag(tagName, details.tagMessage);
         }
@@ -232,10 +282,13 @@ export async function executeRelease(
     }
 
     if (doPush) {
+      const warnPushFallback = async () => {
+        p.log.warn(t().execute.pushFallback(await getCurrentBranch(), createdTags));
+      };
       const pushSpinner = p.spinner();
       pushSpinner.start(t().execute.pushing);
       try {
-        await pushRelease(ghToken);
+        await pushRelease(createdTags, ghToken);
         pushSpinner.stop(t().execute.pushDone);
       } catch (e: any) {
         pushSpinner.stop(t().execute.pushSpinnerError);
@@ -256,12 +309,12 @@ export async function executeRelease(
               const retrySpinner = p.spinner();
               retrySpinner.start(t().execute.pushRetrying);
               try {
-                await pushRelease(ghToken);
+                await pushRelease(createdTags, ghToken);
                 retrySpinner.stop(t().execute.pushDone);
               } catch (e2: any) {
                 retrySpinner.stop(t().execute.pushSpinnerError);
                 p.log.error(t().execute.pushError(e2.message));
-                p.log.warn(t().execute.pushFallback);
+                await warnPushFallback();
               }
               retried = true;
             }
@@ -270,7 +323,7 @@ export async function executeRelease(
 
         if (!retried) {
           p.log.error(t().execute.pushError(e.message));
-          p.log.warn(t().execute.pushFallback);
+          await warnPushFallback();
         }
       }
     }

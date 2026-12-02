@@ -365,16 +365,43 @@ export async function getHeadHash(): Promise<string> {
   return (await git.revparse(["HEAD"])).trim();
 }
 
+export type HeadInfo = {
+  hash: string;
+  /** First parent, or null for a root commit. */
+  parent: string | null;
+  /** Subject line (what simple-git's `log().latest.message` returns). */
+  subject: string;
+};
+
 /**
- * Push the current branch and all tags to origin. Network-hardened so it fails
- * fast (instead of hanging on a credential prompt) when auth is missing.
- * An optional GitHub token is injected for HTTPS remotes; SSH remotes and
- * remotes with a working credential helper ignore it.
+ * HEAD's hash, first parent and subject in one call. Used to tell the release
+ * commit of this run apart from an earlier release of the same packages, whose
+ * subject is identical.
  */
-export async function pushRelease(token?: string | null): Promise<void> {
+export async function getHeadInfo(): Promise<HeadInfo> {
+  const raw = await git.raw(["log", "-1", "--format=%H%n%P%n%s", "HEAD"]);
+  const [hash = "", parents = "", ...subject] = raw.replace(/\n$/, "").split("\n");
+  return {
+    hash: hash.trim(),
+    parent: parents.trim().split(" ")[0] || null,
+    subject: subject.join("\n"),
+  };
+}
+
+/**
+ * Push the current branch and the given tags to origin, with explicit refs.
+ * Not `--follow-tags`: that also pushes every older local annotated tag
+ * reachable from the branch, so one stale tag the remote rejects (e.g. a
+ * ruleset forbidding re-created tags) fails every later release push.
+ * Network-hardened so it fails fast (instead of hanging on a credential
+ * prompt) when auth is missing. An optional GitHub token is injected for
+ * HTTPS remotes; SSH remotes and remotes with a working credential helper
+ * ignore it.
+ */
+export async function pushRelease(tags: string[], token?: string | null): Promise<void> {
   const branch = await git.branch();
   await networkGit(token ? tokenAuthEnv(token) : undefined)
-    .push("origin", branch.current, ["--follow-tags"]);
+    .push("origin", branch.current, tags.map(tag => `refs/tags/${tag}`));
 }
 
 /**

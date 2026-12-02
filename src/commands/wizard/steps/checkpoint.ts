@@ -1,10 +1,10 @@
 import * as p from "@clack/prompts";
 import * as ui from "../../../ui/prompts.js";
 import color from "picocolors";
-import { hasUncommittedChanges, deleteLocalTag, resetLastCommit, checkRemoteSync, getGitHubRemoteInfo, git } from "../../../git/index.js";
+import { hasUncommittedChanges, deleteLocalTag, resetLastCommit, checkRemoteSync, getGitHubRemoteInfo, getHeadInfo, git } from "../../../git/index.js";
 import { resolveGithubToken } from "../../../core/token.js";
 import { t } from "../../../i18n/index.js";
-import { loadCheckpoint, clearCheckpoint, buildReleaseCommitMessage, type ReleaseState } from "../../../core/checkpoint.js";
+import { loadCheckpoint, clearCheckpoint, buildReleaseCommitMessage, classifyReleaseCommit, type ReleaseState } from "../../../core/checkpoint.js";
 import { getWorkspacePackages, getDependents } from "../../../core/workspace.js";
 import {
   rollbackPackageVersion,
@@ -181,10 +181,19 @@ export async function handleCheckpoint(
           // Si el checkpoint es "committing", el commit de git pudo haberse creado
           if (checkpoint.step === "committing") {
             try {
-              // Verificar que el último commit sea el de tagman antes de resetearlo
-              const log = await git.log(["-1"]);
-              const expectedMsg = buildReleaseCommitMessage(rbState);
-              if (log.latest?.message === expectedMsg) {
+              // Resetear solo si HEAD es el commit de release de ESTE checkpoint.
+              // El mensaje solo se repite entre releases de los mismos paquetes:
+              // con headBeforeCommit se exige además que HEAD sea su hijo directo,
+              // para no borrar el commit de un release anterior.
+              const head = await getHeadInfo();
+              const commitState = classifyReleaseCommit({
+                head: head.hash,
+                headParent: head.parent,
+                headMessage: head.subject,
+                expectedMessage: buildReleaseCommitMessage(rbState),
+                headBeforeCommit: checkpoint.headBeforeCommit,
+              });
+              if (commitState === "present") {
                 await resetLastCommit();
               }
               // Eliminar tags que pudieron haberse creado parcialmente

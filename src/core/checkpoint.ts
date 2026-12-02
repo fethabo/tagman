@@ -21,6 +21,40 @@ export interface Checkpoint {
   step: "writing" | "committing";
   state: [string, ReleaseState][]; // Serialized map
   origHead?: string;               // HEAD prior to a reorder's `reset --hard` (only when liftCommits present)
+  /**
+   * HEAD right before the release commit (saved with the "committing" step).
+   * Identifies the release commit as "the child of this hash", since the
+   * message alone repeats across releases of the same packages. Absent in
+   * checkpoints written by older versions.
+   */
+  headBeforeCommit?: string;
+}
+
+export type ReleaseCommitState = "missing" | "present" | "unexpected";
+
+/**
+ * Decides whether the release commit of a checkpointed release already exists.
+ * Pure, so resume and rollback share one rule and it can be tested without git.
+ *
+ * With `headBeforeCommit`: HEAD equal to it → the commit is missing; HEAD being
+ * its direct child with the expected message → present; anything else means
+ * HEAD moved outside tagman → unexpected. Without it (checkpoint from an older
+ * version) only the message is compared, as before.
+ */
+export function classifyReleaseCommit(input: {
+  head: string;
+  headParent: string | null;
+  headMessage: string;
+  expectedMessage: string;
+  headBeforeCommit?: string;
+}): ReleaseCommitState {
+  const { head, headParent, headMessage, expectedMessage, headBeforeCommit } = input;
+  if (!headBeforeCommit) {
+    return headMessage === expectedMessage ? "present" : "missing";
+  }
+  if (head === headBeforeCommit) return "missing";
+  if (headParent === headBeforeCommit && headMessage === expectedMessage) return "present";
+  return "unexpected";
 }
 
 const CHECKPOINT_FILE = path.join(process.cwd(), ".tagman-checkpoint.json");
@@ -58,12 +92,14 @@ export async function loadCheckpoint(): Promise<Checkpoint | null> {
 export async function saveCheckpoint(
   step: "writing" | "committing",
   stateMap: Map<string, ReleaseState>,
-  origHead?: string,
+  opts: { origHead?: string; headBeforeCommit?: string } = {},
 ): Promise<void> {
+  const { origHead, headBeforeCommit } = opts;
   const data: Checkpoint = {
     step,
     state: Array.from(stateMap.entries()),
     ...(origHead ? { origHead } : {}),
+    ...(headBeforeCommit ? { headBeforeCommit } : {}),
   };
   await fs.writeFile(CHECKPOINT_FILE, JSON.stringify(data, null, 2), "utf-8");
 }
