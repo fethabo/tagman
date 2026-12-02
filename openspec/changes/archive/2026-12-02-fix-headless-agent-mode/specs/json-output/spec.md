@@ -38,6 +38,8 @@ Si el release no se completa, el documento SHALL tener la forma `{ "success": fa
 - `behind-remote`
 - `pending-checkpoint`
 - `interaction-required`
+- `invalid-config` (combinación de config y workspace que ninguna respuesta corrige, en cualquier modo; #74)
+- `tag-exists` (un tag planificado ya existe localmente, en cualquier modo; incluye `tags`)
 - `error`
 
 #### Scenario: Nada para liberar
