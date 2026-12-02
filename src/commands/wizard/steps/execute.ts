@@ -8,7 +8,8 @@ import {
   appendToChangelog,
   logRelease,
 } from "../../../core/updater.js";
-import { createReleaseCommit, createAnnotatedTag, deleteLocalTag, resetLastCommit, pushRelease, getGitHubRemoteInfo, tagExists, findMergeCommits, getHeadHash, getHeadInfo, getCurrentBranch, git } from "../../../git/index.js";
+import { createReleaseCommit, createAnnotatedTag, deleteLocalTag, resetLastCommit, pushRelease, getGitHubRemoteInfo, tagExists, findMergeCommits, getHeadHash, getHeadInfo, getCurrentBranch, getGitIdentity, git } from "../../../git/index.js";
+import { formatIdent, isPlaceholderEmail } from "../../../core/identity.js";
 import { resolveGithubToken } from "../../../core/token.js";
 import { createGithubRelease, interactiveGithubLogin } from "../../../integrations/github.js";
 import { publishPackage } from "../../../integrations/npm.js";
@@ -80,6 +81,25 @@ export async function executeRelease(
   // its direct child: the commit message alone repeats across releases of the
   // same packages (see classifyReleaseCommit).
   let headBeforeCommit: string | undefined;
+
+  // Show who will sign the release commit and tags before anything is written,
+  // on resume too (#79). Without an identity the commit would fail after the
+  // files were written, so stop here; the checkpoint (if any) is kept.
+  const identity = await getGitIdentity();
+  if (!identity) {
+    throw new HeadlessError("git-identity-unknown", t().execute.identityUnknown, 1);
+  }
+  const { author, committer } = identity;
+  const sameIdentity = author.name === committer.name && author.email === committer.email;
+  if (sameIdentity) {
+    p.log.info(t().execute.identityBoth(formatIdent(author)));
+  } else {
+    p.log.info(t().execute.identityCommit(formatIdent(author)));
+    p.log.info(t().execute.identityTags(formatIdent(committer)));
+  }
+  if (isPlaceholderEmail(author.email) || isPlaceholderEmail(committer.email)) {
+    p.log.warn(t().execute.identitySuspicious);
+  }
 
   // On the recovery path the `reset --hard` already ran before the crash; the
   // reorder's original HEAD lives in the checkpoint. Rehydrate it so a failed

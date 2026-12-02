@@ -1,6 +1,7 @@
 import { simpleGit, SimpleGit } from "simple-git";
 import semver from "semver";
 import { tagGlobs, parseTagVersion, type TagScheme } from "../core/tag-scheme.js";
+import { parseGitIdent, type GitIdent } from "../core/identity.js";
 
 /**
  * Milliseconds of silence (no stdout/stderr) after which simple-git forcibly
@@ -363,6 +364,28 @@ export async function getCurrentBranch(): Promise<string> {
  */
 export async function getHeadHash(): Promise<string> {
   return (await git.revparse(["HEAD"])).trim();
+}
+
+/**
+ * The identities git will use for the release commit (author) and its tags
+ * (committer, the tagger of `git tag -a`), exactly as git resolves them:
+ * environment variables, repo config, global config. `git var` is used instead
+ * of `git config user.*` because the latter misses `GIT_AUTHOR_*` and git's
+ * own fallbacks. Returns null when git cannot resolve either identity — a
+ * commit would fail too (#79).
+ */
+export async function getGitIdentity(): Promise<{ author: GitIdent; committer: GitIdent } | null> {
+  try {
+    const [author, committer] = await Promise.all([
+      git.raw(["var", "GIT_AUTHOR_IDENT"]),
+      git.raw(["var", "GIT_COMMITTER_IDENT"]),
+    ]);
+    const a = parseGitIdent(author);
+    const c = parseGitIdent(committer);
+    return a && c ? { author: a, committer: c } : null;
+  } catch {
+    return null;
+  }
 }
 
 export type HeadInfo = {
