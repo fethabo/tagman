@@ -236,3 +236,15 @@
 ## [1.4.10](https://github.com/fethabo/tagman/compare/@fethabo/tagman@1.4.9...@fethabo/tagman@1.4.10) (2026-11-28)
 
 * **fix:** búsqueda de tags y link del changelog respetan tagName version-only ([#74](https://github.com/fethabo/tagman/issues/74)) @fethabo 2228358
+
+## [1.4.11](https://github.com/fethabo/tagman/compare/@fethabo/tagman@1.4.10...@fethabo/tagman@1.4.11) (2026-12-02)
+
+* **feat:** mostrar la identidad de git antes de commitear el release ([#79](https://github.com/fethabo/tagman/issues/79)) @fethabo 8913324
+* **docs(openspec):** identidad de git antes del release ([#79](https://github.com/fethabo/tagman/issues/79)) @fethabo 9652624
+* **fix:** crear siempre el commit de release y pushear solo los tags del release @fethabo 7df34af
+* **docs(openspec):** commit de release salteado, rollback y push de tags @fethabo 119b75a
+* **docs(openspec):** archivar fix-headless-agent-mode y fix-version-only-tag-lookup @fethabo 5803b1f
+* **fix:** no reordenar commits trailing cuando el rango tiene merges @fethabo 084680f
+* **docs(openspec):** reorden de commits trailing con merges @fethabo 4e1c979
+* **feat:** filtrar commits por tipo y excluir merges ([#63](https://github.com/fethabo/tagman/issues/63), [#69](https://github.com/fethabo/tagman/issues/69)) @fethabo db34aa2
+* **docs(openspec):** filtro por tipo de commit y exclusión de merges ([#63](https://github.com/fethabo/tagman/issues/63), [#69](https://github.com/fethabo/tagman/issues/69)) @fethabo 20fce33
