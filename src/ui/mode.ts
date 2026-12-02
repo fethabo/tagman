@@ -52,16 +52,18 @@ export type FailureReason =
   | "interaction-required"
   | "invalid-config"
   | "tag-exists"
+  | "git-identity-unknown"
   | "error";
 
 /**
  * A precondition failure with a stable `reason`. Mostly thrown when a flow
  * cannot continue without a human (non-interactive mode only; the interactive
- * cancellation contract of returning null is unchanged). `invalid-config` and
- * `tag-exists` are the exceptions: states no answer can fix (a config/workspace
- * combination, #74; a planned tag that already exists locally), thrown in both
- * modes. `runCommand` turns it into an exit code and, under
- * `--json`, a `{ success: false, reason, message, ...extra }` document.
+ * cancellation contract of returning null is unchanged). `invalid-config`,
+ * `tag-exists` and `git-identity-unknown` are the exceptions: states no answer
+ * can fix (a config/workspace combination, #74; a planned tag that already
+ * exists locally; git without an identity, #79), thrown in both modes.
+ * `runCommand` turns it into an exit code and, under `--json`, a
+ * `{ success: false, reason, message, ...extra }` document.
  */
 export class HeadlessError extends Error {
   constructor(

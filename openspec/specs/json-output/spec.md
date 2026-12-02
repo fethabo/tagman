@@ -37,6 +37,7 @@ Si el release no se completa, el documento SHALL tener la forma `{ "success": fa
 - `interaction-required`
 - `invalid-config` (combinación de config y workspace que ninguna respuesta corrige, en cualquier modo; #74)
 - `tag-exists` (un tag planificado ya existe localmente, en cualquier modo; incluye `tags`)
+- `git-identity-unknown` (git no puede resolver la identidad de autor o de committer, en cualquier modo; #79)
 - `error`
 
 #### Scenario: Nada para liberar

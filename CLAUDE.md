@@ -360,11 +360,13 @@ tagman release --packages pkg-a,pkg-b --bump patch --yes --push  # Headless + pu
 
 **Tag gate** (exit 1 in every mode, nothing written): a planned tag that already exists locally fails with `tag-exists` (extra: `tags`). See "Tag gate" under Advanced Features.
 
+**Git identity** (#79): before the final confirmation (and on resume), `executeRelease` prints the identity that will sign the release commit and tags (`Commit y tags como: <name> <email>`, from `git var GIT_AUTHOR_IDENT`/`GIT_COMMITTER_IDENT`, so env vars and repo-local config are reflected; a second line when the committer differs). If either email has no dotted domain (`t@t`, `root@localhost`) it adds a warning — never blocks, not even with `--yes`. If git cannot resolve an identity it fails with `git-identity-unknown` (exit 1 in every mode, nothing written). `--dry-run` skips all of this. Pure helpers in `src/core/identity.ts`.
+
 **Exit codes:** `0` released / dry run / nothing to release / interactive cancel · `1` error or failed headless precondition · `2` a prompt was reached without interaction (`--yes` or no TTY).
 
 **JSON output shape:**
 - success: `{ success: true, dryRun?: true, packages: [{ name, previousVersion, newVersion, tag }] }`
-- otherwise: `{ success: false, reason, message, ...extra }`, where `reason` ∈ `no-commits | cancelled | packages-required | package-not-found | dirty-tree | behind-remote | pending-checkpoint | interaction-required | invalid-config | tag-exists | error` (stable, locale-independent) and `message` follows `--lang`
+- otherwise: `{ success: false, reason, message, ...extra }`, where `reason` ∈ `no-commits | cancelled | packages-required | package-not-found | dirty-tree | behind-remote | pending-checkpoint | interaction-required | invalid-config | tag-exists | git-identity-unknown | error` (stable, locale-independent) and `message` follows `--lang`
 
 Entry points: `src/commands/wizard/index.ts` (flags, run mode), `src/ui/` (prompts guard, gates, exit codes, JSON), `src/commands/wizard/steps/scan-and-select.ts` (headless package/bump resolution), `src/commands/wizard/steps/execute.ts` (dry-run / push / outcome).
 

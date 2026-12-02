@@ -225,6 +225,11 @@ export type Messages = {
     tagsAlreadyExist: (tags: string) => string;
     resumeHeadMoved: string;
     releaseCommitNotAtHead: string;
+    identityBoth: (ident: string) => string;
+    identityCommit: (ident: string) => string;
+    identityTags: (ident: string) => string;
+    identitySuspicious: string;
+    identityUnknown: string;
     githubSkippedPrerelease: string;
     githubDeviceLoginPrompt: string;
     githubDeviceLoginInstructions: (url: string, code: string) => string;
