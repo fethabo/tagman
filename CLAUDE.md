@@ -229,7 +229,13 @@ Failures that must reach the exit code are thrown, never returned:
 
 Two phases in `execute.ts`:
 - `"writing"` — saved before file writes begin (package.json, CHANGELOG)
-- `"committing"` — saved after file writes, before git commit + tags
+- `"committing"` — saved after file writes, before git commit + tags. Also stores `headBeforeCommit` (HEAD right before the release commit)
+
+**Identifying the release commit.** Its message (`chore(release): [pkg-a, pkg-b]`) repeats across releases of the same packages, so it is never enough on its own. `classifyReleaseCommit()` (`src/core/checkpoint.ts`) returns `missing` (HEAD is `headBeforeCommit`), `present` (HEAD is its direct child with the expected message) or `unexpected` (HEAD moved outside tagman). Rules:
+- A new release always commits; the check only runs on resume (`unexpected` → fail, checkpoint kept).
+- Before the first tag, HEAD MUST classify as `present`, so tags never land on another commit and the tag-error revert (`resetLastCommit`) can only undo this release's commit.
+- The rollback resets HEAD only when it is `present`.
+- Checkpoints from older versions (no `headBeforeCommit`) fall back to comparing the message, on resume and rollback only.
 
 To add a new crash-sensitive phase:
 
@@ -267,6 +273,11 @@ Both `commitMultiSelect` and `wizardSelect` always display a hint bar with `[↑
 
 ### Push gate
 The push-to-remote question is only shown when at least one tag was actually created. If the user declined all tags, the question is skipped. Same for GitHub Releases — packages without a tag are skipped in the release creation loop.
+
+`pushRelease(tags, token)` pushes the current branch plus the release's own tags as explicit refs (`git push origin <branch> refs/tags/<tag>…`), never `--follow-tags`: that also pushed every older unpushed local tag, and a single one the remote rejects (e.g. a ruleset that forbids re-creating a deleted tag) failed every later release push. Older local tags are no longer published as a side effect.
+
+### Tag gate
+A new release fails before writing anything (exit 1 in every mode, `reason: "tag-exists"`, extra: `tags`) if any tag it would create already exists locally: reusing it would publish a tag that points to another commit. On resume, existing tags are the release's own (created before the crash) and are skipped.
 
 ### Pre-release channels
 Supports `premajor`, `preminor`, `prepatch`, `prerelease` bump types with a custom channel (alpha, beta, rc, custom string, or current git branch name). Example output: `1.0.0-rc.1`, `1.0.0-develop.0`.
@@ -347,11 +358,13 @@ tagman release --packages pkg-a,pkg-b --bump patch --yes --push  # Headless + pu
 
 **Config gate** (exit 1 in every mode, nothing written): `tagName: "version-only"` in a workspace with more than one package fails with `invalid-config` (extra: `packages`), since bare version tags would collide across packages.
 
+**Tag gate** (exit 1 in every mode, nothing written): a planned tag that already exists locally fails with `tag-exists` (extra: `tags`). See "Tag gate" under Advanced Features.
+
 **Exit codes:** `0` released / dry run / nothing to release / interactive cancel · `1` error or failed headless precondition · `2` a prompt was reached without interaction (`--yes` or no TTY).
 
 **JSON output shape:**
 - success: `{ success: true, dryRun?: true, packages: [{ name, previousVersion, newVersion, tag }] }`
-- otherwise: `{ success: false, reason, message, ...extra }`, where `reason` ∈ `no-commits | cancelled | packages-required | package-not-found | dirty-tree | behind-remote | pending-checkpoint | interaction-required | invalid-config | error` (stable, locale-independent) and `message` follows `--lang`
+- otherwise: `{ success: false, reason, message, ...extra }`, where `reason` ∈ `no-commits | cancelled | packages-required | package-not-found | dirty-tree | behind-remote | pending-checkpoint | interaction-required | invalid-config | tag-exists | error` (stable, locale-independent) and `message` follows `--lang`
 
 Entry points: `src/commands/wizard/index.ts` (flags, run mode), `src/ui/` (prompts guard, gates, exit codes, JSON), `src/commands/wizard/steps/scan-and-select.ts` (headless package/bump resolution), `src/commands/wizard/steps/execute.ts` (dry-run / push / outcome).
 

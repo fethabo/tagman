@@ -51,14 +51,16 @@ export type FailureReason =
   | "pending-checkpoint"
   | "interaction-required"
   | "invalid-config"
+  | "tag-exists"
   | "error";
 
 /**
  * A precondition failure with a stable `reason`. Mostly thrown when a flow
  * cannot continue without a human (non-interactive mode only; the interactive
- * cancellation contract of returning null is unchanged). `invalid-config` is
- * the exception: a config/workspace combination no answer can fix, thrown in
- * both modes (#74). `runCommand` turns it into an exit code and, under
+ * cancellation contract of returning null is unchanged). `invalid-config` and
+ * `tag-exists` are the exceptions: states no answer can fix (a config/workspace
+ * combination, #74; a planned tag that already exists locally), thrown in both
+ * modes. `runCommand` turns it into an exit code and, under
  * `--json`, a `{ success: false, reason, message, ...extra }` document.
  */
 export class HeadlessError extends Error {

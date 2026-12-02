@@ -191,6 +191,7 @@ export type Messages = {
     committing: string;
     commitDone: string;
     tagsSpinnerError: string;
+    commitSpinnerError: string;
     pushSpinnerError: string;
     tagsError: (msg: string) => string;
     reverting: string;
@@ -199,7 +200,7 @@ export type Messages = {
     pushing: string;
     pushDone: string;
     pushError: (msg: string) => string;
-    pushFallback: string;
+    pushFallback: (branch: string, tags: string[]) => string;
     pushHttpsLoginPrompt: string;
     pushRetrying: string;
     githubCreating: string;
@@ -221,6 +222,9 @@ export type Messages = {
     reorderDone: string;
     reorderFailed: (msg: string) => string;
     reorderBlockedMerges: (hashes: string) => string;
+    tagsAlreadyExist: (tags: string) => string;
+    resumeHeadMoved: string;
+    releaseCommitNotAtHead: string;
     githubSkippedPrerelease: string;
     githubDeviceLoginPrompt: string;
     githubDeviceLoginInstructions: (url: string, code: string) => string;
