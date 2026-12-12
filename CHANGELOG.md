@@ -253,3 +253,7 @@
 
 * **fix(deps):** alinear el specifier de yaml en pnpm-lock con package.json @fethabo 5a93917
 * **fix(deps):** actualizar simple-git a 4.x y resolver alertas de Socket @fethabo 97d1d41
+
+## [1.4.12](https://github.com/fethabo/tagman/compare/@fethabo/tagman@1.4.12-fix-bump-simple-git-4.0...@fethabo/tagman@1.4.12) (2026-12-12)
+
+* **chore(openspec):** archivar bump-simple-git-4 @fethabo bee429a
