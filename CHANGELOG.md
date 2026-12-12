@@ -248,3 +248,8 @@
 * **docs(openspec):** reorden de commits trailing con merges @fethabo 4e1c979
 * **feat:** filtrar commits por tipo y excluir merges ([#63](https://github.com/fethabo/tagman/issues/63), [#69](https://github.com/fethabo/tagman/issues/69)) @fethabo db34aa2
 * **docs(openspec):** filtro por tipo de commit y exclusión de merges ([#63](https://github.com/fethabo/tagman/issues/63), [#69](https://github.com/fethabo/tagman/issues/69)) @fethabo 20fce33
+
+## [1.4.12-fix-bump-simple-git-4.0](https://github.com/fethabo/tagman/compare/@fethabo/tagman@1.4.11...@fethabo/tagman@1.4.12-fix-bump-simple-git-4.0) (2026-12-12)
+
+* **fix(deps):** alinear el specifier de yaml en pnpm-lock con package.json @fethabo 5a93917
+* **fix(deps):** actualizar simple-git a 4.x y resolver alertas de Socket @fethabo 97d1d41
