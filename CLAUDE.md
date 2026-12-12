@@ -53,6 +53,7 @@ src/
     token.ts                        resolveGithubToken() — priority: GITHUB_TOKEN env →
                                     ~/.npmrc → ./.npmrc → config.github.token
 
+  git/git-env.ts                    Env/config allow-lists + sanitizedEnv() for simple-git 4's guard
   git/index.ts                      simple-git wrapper — getLastTagForPackage (name@version format),
                                     getCommitsForPath (since last tag), createReleaseCommit,
                                     createAnnotatedTag, getLatestRemoteStableVersion,
@@ -302,6 +303,8 @@ The lift range must also be free of merge commits: `execute.ts` resets with `HEA
 - `{ status: "unverified", reason }` — remote could not be reached (`timeout` | `auth` | `error` | `no-remote`). Shown as a **non-fatal** warning; the flow continues (never silently treated as "in sync").
 
 **No-hang guarantee:** all network git operations (`checkRemoteSync`, `getLatestRemoteStableVersion`, `pushRelease`) run through the `networkGit()` helper — an ephemeral `simpleGit` instance with `timeout: { block }` and `GIT_TERMINAL_PROMPT=0` + SSH `BatchMode=yes` — so a missing credential or unreachable remote fails fast instead of hanging on an interactive prompt.
+
+**simple-git 4 environment guard (`src/git/git-env.ts`):** simple-git >= 4 drops ambient `GIT_*`, `EDITOR`, `VISUAL`, `PAGER`, `SSH_ASKPASS` and `PREFIX` from the child process and rejects the task if one of them reaches `.env()` without being named in `allowEnvironment`. So `networkGit()` builds its env from `sanitizedEnv()` (ambient guarded vars stripped) and allow-lists only what tagman injects (`NETWORK_ENV_ALLOWLIST`, plus `allowConfig: ["http.extraHeader"]`); the shared `git` instance allow-lists only the author/committer identity (`IDENTITY_ENV_ALLOWLIST`) so `commit` and `tag -a` keep working in CI without `user.name`. A new variable or config key injected into a git child MUST be added to those lists; git args must use full long options (abbreviations are blocked).
 
 **HTTPS token auth:** for HTTPS+GitHub remotes, the sync check uses a token only if already resolved via `resolveGithubToken()` (lazy read-path — never forces a device-flow login). The push step, if it fails for lack of credentials, offers `interactiveGithubLogin()` and retries. Tokens are injected as an ephemeral HTTP auth header via `GIT_CONFIG_*` env vars (`http.extraHeader`), never persisted to `.git/config` or the remote URL, and never surfaced in error messages (they live only in the child process env, not command args).
 

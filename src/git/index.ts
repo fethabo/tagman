@@ -2,6 +2,12 @@ import { simpleGit, SimpleGit } from "simple-git";
 import semver from "semver";
 import { tagGlobs, parseTagVersion, type TagScheme } from "../core/tag-scheme.js";
 import { parseGitIdent, type GitIdent } from "../core/identity.js";
+import {
+  IDENTITY_ENV_ALLOWLIST,
+  NETWORK_CONFIG_ALLOWLIST,
+  NETWORK_ENV_ALLOWLIST,
+  sanitizedEnv,
+} from "./git-env.js";
 
 /**
  * Milliseconds of silence (no stdout/stderr) after which simple-git forcibly
@@ -10,7 +16,15 @@ import { parseGitIdent, type GitIdent } from "../core/identity.js";
  */
 const NETWORK_TIMEOUT_MS = 15000;
 
-export const git: SimpleGit = simpleGit({ timeout: { block: NETWORK_TIMEOUT_MS } });
+/**
+ * Shared instance for local operations. simple-git >= 4 drops ambient `GIT_*`
+ * variables from the child, so the author/committer identity is allow-listed
+ * explicitly: CI and headless runs rely on it for `commit` and `tag -a`.
+ */
+export const git: SimpleGit = simpleGit({
+  timeout: { block: NETWORK_TIMEOUT_MS },
+  allowEnvironment: [...IDENTITY_ENV_ALLOWLIST],
+});
 
 /**
  * Builds an ephemeral simple-git instance for network operations (fetch/push).
@@ -22,10 +36,20 @@ export const git: SimpleGit = simpleGit({ timeout: { block: NETWORK_TIMEOUT_MS }
  * A fresh instance (not the shared `git`) is used because `.env()` REPLACES the
  * child's entire environment; mutating the shared instance would leak this env
  * into unrelated local operations (git.log, git.status, ...).
+ *
+ * simple-git >= 4 rejects the task if a guarded variable (`GIT_*`, `EDITOR`,
+ * ...) reaches `.env()` unless it is allow-listed. The ambient ones are
+ * therefore stripped (`sanitizedEnv`) and only the variables tagman injects on
+ * purpose are allowed, so an ambient `EDITOR`, `GIT_ASKPASS` or `GIT_SSH_COMMAND`
+ * can neither break the operation nor override these settings.
  */
-function networkGit(extraEnv?: Record<string, string>): SimpleGit {
-  return simpleGit({ timeout: { block: NETWORK_TIMEOUT_MS } }).env({
-    ...process.env,
+export function networkGit(extraEnv?: Record<string, string>): SimpleGit {
+  return simpleGit({
+    timeout: { block: NETWORK_TIMEOUT_MS },
+    allowEnvironment: [...NETWORK_ENV_ALLOWLIST],
+    allowConfig: [...NETWORK_CONFIG_ALLOWLIST],
+  }).env({
+    ...sanitizedEnv(),
     GIT_TERMINAL_PROMPT: "0",
     GIT_SSH_COMMAND: "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new",
     ...extraEnv,
@@ -36,9 +60,10 @@ function networkGit(extraEnv?: Record<string, string>): SimpleGit {
  * Builds the environment that injects a GitHub token as the HTTP Authorization
  * header for git-over-HTTPS, using git's env-based config (git >= 2.31). This
  * keeps the token OUT of `ps` args and OUT of `.git/config`/disk — the token
- * only ever lives in the child process environment.
+ * only ever lives in the child process environment. Every key here must be in
+ * NETWORK_ENV_ALLOWLIST / NETWORK_CONFIG_ALLOWLIST (`git-env.ts`).
  */
-function tokenAuthEnv(token: string): Record<string, string> {
+export function tokenAuthEnv(token: string): Record<string, string> {
   const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
   return {
     GIT_CONFIG_COUNT: "1",
