@@ -17,9 +17,9 @@
 
 ## 4. Integración y política del repositorio
 
-- [ ] 4.1 Abrir el PR con los cambios de los grupos 1–3 y mergearlo a `main`; verificar en Insights → Dependency graph → Dependabot que el ecosistema `github-actions` aparece monitoreado
-- [ ] 4.2 (Manual, usuario) Activar en Settings → Actions → General de `fethabo/tagman` la opción "Require actions to be pinned to a full-length commit SHA"; verificar que `gh api repos/fethabo/tagman/actions/permissions --jq .sha_pinning_required` devuelve `true`
-- [ ] 4.3 Smoke test del workflow: confirmar con `npm view @fethabo/tagman version` que la versión de `package.json` en `main` **ya está publicada**, recién entonces disparar `gh workflow run publish.yml`; verificar que todos los pasos hasta `npm publish` pasan (incluido "Validate Trusted Publisher context") y que `npm publish` falla solo por versión ya existente. Si la versión no está publicada, saltar este paso y verificar en el próximo release real
+- [x] 4.1 Abrir el PR con los cambios de los grupos 1–3 y mergearlo a `main`; verificar en Insights → Dependency graph → Dependabot que el ecosistema `github-actions` aparece monitoreado
+- [x] 4.2 (Manual, usuario) Activar en Settings → Actions → General de `fethabo/tagman` la opción "Require actions to be pinned to a full-length commit SHA"; verificar que `gh api repos/fethabo/tagman/actions/permissions --jq .sha_pinning_required` devuelve `true`
+- [x] 4.3 Smoke test del workflow: confirmar con `npm view @fethabo/tagman version` que la versión de `package.json` en `main` **ya está publicada**, recién entonces disparar `gh workflow run publish.yml`; verificar que todos los pasos hasta `npm publish` pasan (incluido "Validate Trusted Publisher context") y que `npm publish` falla solo por versión ya existente. Si la versión no está publicada, saltar este paso y verificar en el próximo release real
 
 ## Workflow follow-up
 
