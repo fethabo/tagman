@@ -19,7 +19,7 @@
 
 ## 4. Integración
 
-- [ ] 4.1 Commitear por separado (`fix(deps)` semver, `test` glob, `ci` workflows + change), pushear la rama y abrir el PR; verificar que los cuatro checks (`test (ubuntu-latest)`, `test (windows-latest)`, `audit`, `zizmor`) pasan. Si Windows falla, pausar y decidir con el usuario (design.md, Risks)
+- [x] 4.1 Commitear por separado (`fix(deps)` semver, `test` glob, `ci` workflows + change), pushear la rama y abrir el PR; verificar que los cuatro checks (`test (ubuntu-latest)`, `test (windows-latest)`, `audit`, `zizmor`) pasan. Si Windows falla, pausar y decidir con el usuario (design.md, Risks)
 - [ ] 4.2 (Manual, usuario) Después del merge, agregar los cuatro checks como requeridos en el ruleset `main-branch`; verificar con `gh api repos/fethabo/tagman/rulesets/<id>` que aparece la regla `required_status_checks` con esos contextos
 - [ ] 4.3 Smoke test de `publish.yml`: con `npm view @fethabo/tagman version` igual a la versión de `package.json` en `main`, correr `gh workflow run publish.yml`; verificar que `build` pasa, que `publish` pasa la validación y que falla solo por "cannot publish over the previously published versions"
 
