@@ -134,4 +134,5 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm publish pkg/*.tgz --provenance --access public
+          # El ./ es obligatorio: sin él npm lee "pkg/x.tgz" como el atajo de GitHub owner/repo.
+          npm publish ./pkg/*.tgz --provenance --access public
