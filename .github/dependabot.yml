@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Mantiene actualizados los SHAs fijados en .github/workflows/ (y su comentario # vX.Y.Z).
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    # No adopta versiones con menos de 7 días: margen para detectar un release comprometido.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
