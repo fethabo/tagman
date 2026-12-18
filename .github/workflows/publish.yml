@@ -31,7 +31,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
-      - run: npm pack --pack-destination pkg
+      # --pack-destination no crea la carpeta.
+      - run: mkdir -p pkg && npm pack --pack-destination pkg
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
